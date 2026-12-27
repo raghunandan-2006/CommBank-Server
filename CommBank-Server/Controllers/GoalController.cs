@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using CommBank.Services;
 using CommBank.Models;
+using System.Text.Json;
 
 namespace CommBank.Controllers;
 
@@ -69,21 +70,68 @@ public class GoalController : ControllerBase
     }
 
     [HttpPut("{id:length(24)}")]
-    public async Task<IActionResult> Update(string id, Goal updatedGoal)
+public async Task<IActionResult> Update(string id, [FromBody] JsonElement updates)
+{
+    var goal = await _goalsService.GetAsync(id);
+
+    if (goal is null)
     {
-        var goal = await _goalsService.GetAsync(id);
-
-        if (goal is null)
-        {
-            return NotFound();
-        }
-
-        goal.Icon = updatedGoal.Icon;
-
-        await _goalsService.UpdateAsync(id, goal);
-
-        return NoContent();
+        return NotFound();
     }
+
+    if (updates.ValueKind != JsonValueKind.Object)
+    {
+        return BadRequest();
+    }
+
+    var name = goal.Name;
+    var icon = goal.Icon;
+    var targetAmount = goal.TargetAmount;
+    var targetDate = goal.TargetDate;
+
+    foreach (var property in updates.EnumerateObject())
+    {
+        switch (property.Name.ToLowerInvariant())
+        {
+            case "name":
+                if (property.Value.ValueKind != JsonValueKind.String &&
+                    property.Value.ValueKind != JsonValueKind.Null)
+                    return BadRequest("Invalid name");
+
+                name = property.Value.GetString();
+                break;
+
+            case "icon":
+                if (property.Value.ValueKind != JsonValueKind.String &&
+                    property.Value.ValueKind != JsonValueKind.Null)
+                    return BadRequest("Invalid icon");
+
+                icon = property.Value.GetString();
+                break;
+
+            case "targetamount":
+                if (property.Value.ValueKind != JsonValueKind.Number ||
+                    !property.Value.TryGetUInt64(out targetAmount))
+                    return BadRequest("Invalid target amount");
+                break;
+
+            case "targetdate":
+                if (property.Value.ValueKind != JsonValueKind.String ||
+                    !property.Value.TryGetDateTime(out targetDate))
+                    return BadRequest("Invalid target date");
+                break;
+        }
+    }
+
+    goal.Name = name;
+    goal.Icon = icon;
+    goal.TargetAmount = targetAmount;
+    goal.TargetDate = targetDate;
+
+    await _goalsService.UpdateAsync(id, goal);
+
+    return NoContent();
+}
 
     [HttpDelete("{id:length(24)}")]
     public async Task<IActionResult> Delete(string id)
